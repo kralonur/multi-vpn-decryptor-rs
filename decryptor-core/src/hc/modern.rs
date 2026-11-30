@@ -1,11 +1,11 @@
-//! Authenticated HCX4 envelopes and unpassworded n11 (build 899) / n15 (build 934) sections.
+//! Authenticated HCX4 envelopes and unpassworded n11 (build 899), n15 (build 934), and n19 (build 942) sections.
 
 mod crypto;
 mod profile;
 mod view;
 
 use super::HcError;
-use crypto::{derive_key, derive_v5_key, derive_v5_part_key, open};
+use crypto::{derive_key, derive_n19_key, derive_v5_key, derive_v5_part_key, open};
 use serde_json::{Map, Value, json};
 
 const PACKAGE: &str = "xyz.easypro.httpcustom";
@@ -92,6 +92,7 @@ pub(super) fn decode(envelope: &Value) -> Result<Value, HcError> {
 enum Scheme {
     N11,
     N15,
+    N19,
 }
 
 impl Scheme {
@@ -99,6 +100,7 @@ impl Scheme {
         match self {
             Self::N11 => 10,
             Self::N15 => 12,
+            Self::N19 => 14,
         }
     }
 
@@ -106,6 +108,7 @@ impl Scheme {
         match self {
             Self::N11 => "n11",
             Self::N15 => "n15",
+            Self::N19 => "n19",
         }
     }
 }
@@ -126,6 +129,7 @@ impl Session {
         ) {
             (Some(10), "n11") => Scheme::N11,
             (Some(12), "n15") => Scheme::N15,
+            (Some(14), "n19") => Scheme::N19,
             _ => return Err(HcError::UnsupportedModernProtection),
         };
         if !matches!(string(envelope, "c")?, "s1" | "XCHACHA20P1305")
@@ -153,7 +157,10 @@ impl Session {
                     .ok_or(HcError::InvalidModernLayout)
             })
             .transpose()?;
-        if matches!(scheme, Scheme::N15) && reader.is_none() {
+        if matches!(scheme, Scheme::N15 | Scheme::N19) && reader.is_none() {
+            return Err(HcError::InvalidModernLayout);
+        }
+        if matches!(scheme, Scheme::N19) && reader.is_some_and(|reader| reader < 942) {
             return Err(HcError::InvalidModernLayout);
         }
         let suffix = reader.map(|n| format!("|{n}")).unwrap_or_default();
@@ -177,6 +184,7 @@ impl Session {
                 derive_key(&prefix, &salt, info.as_bytes())
             }
             Scheme::N15 => derive_v5_key(aad.as_bytes(), &salt),
+            Scheme::N19 => derive_n19_key(aad.as_bytes(), &salt),
         };
         Ok(Self {
             scheme,
@@ -230,7 +238,7 @@ impl Session {
     fn section_key(&self, aad: &[u8]) -> [u8; 32] {
         match self.scheme {
             Scheme::N11 => self.key,
-            Scheme::N15 => derive_v5_part_key(&self.key, aad),
+            Scheme::N15 | Scheme::N19 => derive_v5_part_key(&self.key, aad),
         }
     }
 

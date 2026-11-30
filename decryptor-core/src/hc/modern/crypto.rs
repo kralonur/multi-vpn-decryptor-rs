@@ -1,4 +1,4 @@
-//! Build-899 (v4) and build-934 (v5) native HMAC key derivation and AEAD.
+//! Build-899 (v4), build-934 (v5), and build-942 (n19) native HMAC key derivation and AEAD.
 
 use super::{HcError, TAG_BYTES};
 use chacha20poly1305::{
@@ -23,6 +23,13 @@ const V5_IPAD_STATE: [u32; 8] = [
 ];
 const V5_OPAD_STATE: [u32; 8] = [
     0x423fcb79, 0xc4dd3dc8, 0x57d814ac, 0x1660ed59, 0xdbb328b7, 0xcc389261, 0x06f1803e, 0xe3130c6b,
+];
+// SHA-256 states after the native n19 (container 14) HMAC's 64-byte ipad/opad blocks.
+const N19_IPAD_STATE: [u32; 8] = [
+    0xbe68d8a0, 0x4972cc8b, 0xfb623f3a, 0x71b28162, 0xfefae202, 0xb892b6d7, 0x61211cb5, 0x47b148ae,
+];
+const N19_OPAD_STATE: [u32; 8] = [
+    0x29ec5b88, 0xe7aacc30, 0xe7f995a0, 0xfe072dfb, 0x1d8962b0, 0x035437db, 0xbba98361, 0x4b991e23,
 ];
 
 fn finish_hmac_state(mut state: [u32; 8], data: &[u8]) -> [u8; 32] {
@@ -98,6 +105,17 @@ pub(super) fn derive_v5_key(aad: &[u8], salt: &[u8]) -> [u8; 32] {
 
 pub(super) fn derive_v5_part_key(session_key: &[u8; 32], section_aad: &[u8]) -> [u8; 32] {
     hkdf_sha256_expand_one(b"hc-config-part-v12", session_key, section_aad)
+}
+
+pub(super) fn derive_n19_key(aad: &[u8], salt: &[u8]) -> [u8; 32] {
+    derive_native_key(
+        0xf1,
+        N19_IPAD_STATE,
+        N19_OPAD_STATE,
+        aad,
+        salt,
+        b"hc-config-content-v14",
+    )
 }
 
 pub(super) fn open(
